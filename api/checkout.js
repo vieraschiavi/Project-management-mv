@@ -33,6 +33,7 @@ try { ({ checkBotId } = require("botid/server")); } catch (_) { /* opcional */ }
 const { CURRENCY, TASA_UYU, PLANS } = require("./_planes");
 
 const { limitar } = require("./_ratelimit");
+const { PRODUCTO } = require("./_producto");
 const { registrarUnaVez, porMail, huella } = require("./_aviso");
 
 module.exports = async (req, res) => {
@@ -152,7 +153,7 @@ module.exports = async (req, res) => {
           failure: base + "/?checkout=failure&plan=professional_anual",
         },
         auto_return: "approved",
-        metadata: { plan: "professional_anual" },
+        metadata: { plan: "professional_anual", producto: PRODUCTO },
       }),
     });
     const data2 = await r2.json();

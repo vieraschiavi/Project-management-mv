@@ -78,7 +78,9 @@ async function registrar(datos, origen) {
   const clave = `${PREFIJO}${ahora.slice(0, 10)}/${Date.now()}-`
     + `${datos.email.replace(/[^a-z0-9]/g, '_').slice(0, 40)}.json`;
   await put(clave, JSON.stringify({ ...datos, pedido_en: ahora, origen }), {
-    access: 'public', contentType: 'application/json', token,
+    // El almacén es público: sin el sufijo al azar la ruta se arma con la fecha
+    // y el email, y adentro van el nombre, la empresa y el mensaje de la persona.
+    access: 'public', contentType: 'application/json', token, addRandomSuffix: true,
   });
   return true;
 }

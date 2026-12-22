@@ -9,6 +9,7 @@ const { canjePrevio, registrarCanje } = require('./_canjes');
 const { issueLicense } = require('./_license');
 const { PLANS, montoAlcanza } = require('./_planes');
 const { limitar } = require('./_ratelimit');
+const { esDeOtroProducto } = require('./_producto');
 
 module.exports = async (req, res) => {
   // Cada llamada golpea la API de MercadoPago con nuestro access token, así
@@ -53,6 +54,15 @@ module.exports = async (req, res) => {
     const payment = await mpRes.json();
     if (payment.status !== 'approved') {
       res.status(402).json({ error: `Pago en estado '${payment.status}', todavía no aprobado.` });
+      return;
+    }
+
+    if (esDeOtroProducto(payment)) {
+      console.error('pago de otro producto', { paymentId });
+      res.status(402).json({
+        error: 'Ese pago es de otro producto. Si creés que es un error, ' +
+               'escribinos a vieraschiavi@gmail.com con el comprobante.',
+      });
       return;
     }
 

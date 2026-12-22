@@ -124,6 +124,18 @@ def test_el_automerge_no_mergea_con_conflictos_ni_commits_nuevos():
     assert "actual.head.sha !== sha" in script
 
 
+def test_el_automerge_no_mergea_lo_que_viene_de_un_fork():
+    """El repositorio es público: un PR desde un fork dispara Tests con los
+    tests que trae el propio PR. Sin este filtro, cualquiera que consiguiera un
+    verde metía su código en main y, por el build que se dispara después, en el
+    instalador que bajan los clientes."""
+    wf = _sin_comentarios("automerge.yml")
+    assert "workflow_run.head_repository.full_name == github.repository" in wf
+    assert "pr.head.repo.full_name === `${owner}/${repo}`" in wf
+    merge = wf.split("pulls.merge({", 1)[1].split("});", 1)[0]
+    assert "sha," in merge, "se mergearía un commit que no es el que se testeó"
+
+
 def test_el_automerge_borra_la_rama():
     script = _texto("automerge.yml")
     assert "deleteRef" in script

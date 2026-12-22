@@ -35,6 +35,23 @@ async function test(nombre, fn) {
 
 (async () => {
 
+  console.log('navegacion — a dónde puede ir la ventana');
+
+  await test('sólo se abre afuera http, https y mailto; la ventana no sale del motor local', async () => {
+    const nav = require('./navegacion');
+    for (const malo of ['file:///C:/Windows/System32/calc.exe', 'file://servidor/x.exe',
+                        'ms-msdt:/id', 'javascript:alert(1)', '']) {
+      assert.strictEqual(nav.seAbreAfuera(malo), false, malo);
+      assert.strictEqual(nav.esPropia(malo), false, malo);
+    }
+    assert.ok(nav.seAbreAfuera('https://ejemplo.com') && nav.seAbreAfuera('mailto:a@b.com'));
+    assert.ok(nav.esPropia('http://127.0.0.1:8600/app/'));
+    assert.strictEqual(nav.esPropia('http://127.0.0.1.atacante.com/'), false);
+    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf-8');
+    assert.ok(main.includes('if (seAbreAfuera(url)) shell.openExternal(url)'));
+    assert.ok(main.includes("'will-navigate'"));
+  });
+
   console.log('server-manager — el puerto');
 
   await test('devuelve un puerto libre y distinto en cada llamada', async () => {
