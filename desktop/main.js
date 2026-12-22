@@ -29,6 +29,7 @@ const {
   puertoLibre, elegirPython, raizServidor, lanzarApi, lanzarMotorEmpaquetado,
   motorEmpaquetado, puertoAnunciado, esperarServidor, detener,
 } = require('./lib/server-manager');
+const { esPropia, seAbreAfuera } = require('./lib/navegacion');
 
 let ventana = null;
 let servidor = null;
@@ -116,8 +117,13 @@ async function arrancar() {
   // abriera acá, el usuario quedaría con una página web dentro de su programa
   // y sin barra de navegación para volver.
   ventana.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (seAbreAfuera(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+  // Y un enlace común no puede llevarse la ventana a otro sitio: quedaría una
+  // web ajena con el aspecto del programa y sin barra de direcciones.
+  ventana.webContents.on('will-navigate', (evento, url) => {
+    if (!esPropia(url)) evento.preventDefault();
   });
 
   const listo = await esperarServidor(puerto);

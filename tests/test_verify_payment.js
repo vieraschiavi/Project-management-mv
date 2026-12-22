@@ -39,12 +39,12 @@ function test(nombre, fn) {
 }
 
 /** Respuesta falsa de la API de MercadoPago para un pago dado. */
-function mockMercadoPago({ status = 'approved', amount = 360, metadata = {} } = {}) {
+function mockMercadoPago({ status = 'approved', amount = 360, metadata = {}, description } = {}) {
   global.fetch = async () => ({
     ok: true,
     json: async () => ({
       id: 12345, status, transaction_amount: amount,
-      metadata, payer: { email: 'cliente@ejemplo.com' },
+      metadata, description, payer: { email: 'cliente@ejemplo.com' },
     }),
   });
 }
@@ -56,9 +56,12 @@ function fakeRes() {
   return res;
 }
 
+let ip = 0;
 async function llamar(query) {
   const res = fakeRes();
-  await handler({ query }, res);
+  // Una IP por llamada: si no, el límite de 10 por minuto corta los últimos.
+  ip += 1;
+  await handler({ query, headers: { 'x-forwarded-for': `10.0.0.${ip}` } }, res);
   return res;
 }
 
@@ -112,6 +115,64 @@ async function llamar(query) {
     mockMercadoPago({ amount: 320, metadata: { plan: 'professional' } });
     const res = await llamar({ payment_id: '12345', plan: 'professional' });
     assert.strictEqual(res.statusCode, 200);
+  });
+
+  await test('RECHAZA un pago aprobado de OTRO producto de la misma cuenta', async () => {
+    // La cuenta de MercadoPago cobra todos los productos MV: con el id de una
+    // compra ajena que alcanzara el monto se emitía Professional.
+    for (const ajeno of [{ description: 'MV Kobra AI · Básico (mensual)' },
+                         { metadata: { plan: 'licencia' } },
+                         { metadata: { plan: 'professional', producto: 'mvde' } }]) {
+      mockMercadoPago({ amount: 5000, ...ajeno });
+      const res = await llamar({ payment_id: '12345', plan: 'professional' });
+      assert.strictEqual(res.statusCode, 402, JSON.stringify(ajeno));
+      assert.ok(!res.body.license_token, 'no debe emitir ninguna licencia');
+    }
+  });
+
+  await test('sigue emitiendo para la suscripción propia, que no trae metadata', async () => {
+    for (const description of ['MV Project Management · Professional', undefined, 'Pago a Martín']) {
+      mockMercadoPago({ amount: 360, description });
+      const res = await llamar({ payment_id: '12345', plan: 'professional' });
+      assert.strictEqual(res.statusCode, 200, String(description));
+    }
+  });
+
+  await test('el registro del canje no queda en una ruta que se pueda adivinar', async () => {
+    // El almacén es público y el payment_id viaja en la URL: con el id de
+    // nombre de archivo se bajaba el email del cliente.
+    const Module = require('module');
+    const cargar = Module._load;
+    const guardado = new Map();
+    Module._load = function (nombre, ...resto) {
+      if (nombre !== '@vercel/blob') return cargar.call(this, nombre, ...resto);
+      return {
+        head: async (ruta) => {
+          if (!guardado.has(ruta)) throw new Error('no existe');
+          return { url: ruta };
+        },
+        put: async (ruta, cuerpo) => { guardado.set(ruta, cuerpo); },
+      };
+    };
+    process.env.BLOB_READ_WRITE_TOKEN = 'token-de-prueba';
+    global.fetch = async (ruta) => ({ ok: true, json: async () => JSON.parse(guardado.get(ruta)) });
+    try {
+      const { canjePrevio, registrarCanje } = require('../api/_canjes');
+      await registrarCanje('987654', 'professional', 'c@ejemplo.com');
+      const [ruta] = [...guardado.keys()];
+      assert.ok(!ruta.includes('987654'), ruta);
+      const previo = await canjePrevio('987654');
+      assert.strictEqual(previo.email, 'c@ejemplo.com');
+      assert.strictEqual(previo.payment_id, '987654', 'el tablero lo cruza por este campo');
+      // Los registrados con el nombre viejo se siguen encontrando: si no, un
+      // pago ya canjeado se podría canjear de nuevo para otro email.
+      guardado.set('licencias/canjeadas/111.json', '{"plan":"professional","email":"v@ejemplo.com"}');
+      assert.strictEqual((await canjePrevio('111')).email, 'v@ejemplo.com');
+      assert.strictEqual(await canjePrevio('222'), null);
+    } finally {
+      Module._load = cargar;
+      delete process.env.BLOB_READ_WRITE_TOKEN;
+    }
   });
 
   if (fallos) { console.error(`\n${fallos} test(s) fallaron`); process.exit(1); }

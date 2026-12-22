@@ -251,3 +251,24 @@ def test_run_sh_no_escucha_en_todas_las_interfaces_por_defecto():
     contenido = run_sh.read_text()
     assert "--host 0.0.0.0" not in contenido
     assert 'MVPM_API_HOST:-127.0.0.1' in contenido
+
+
+def test_el_dominio_de_una_web_ajena_no_lee_el_portafolio(monkeypatch, tmp_path):
+    """DNS rebinding: una web hace que su dominio apunte a 127.0.0.1 y el pedido
+    llega desde esta misma PC. Lo que lo delata es el `Host`."""
+    _, client = _cliente(monkeypatch, tmp_path)
+    for malo in ("atacante.com", "atacante.com:8600", "127.0.0.1.nip.io"):
+        for ruta in ENDPOINTS_CON_DATOS:
+            assert client.get(ruta, headers={"host": malo}).status_code == 403, (malo, ruta)
+        assert client.delete("/licencias/activar", headers={"host": malo}).status_code == 403
+    for bueno in ("127.0.0.1:8600", "localhost:8600", "[::1]:8600", "mi-pc:8600"):
+        r = client.get("/licencias/estado", headers={"host": bueno})
+        assert r.status_code == 200, bueno
+
+
+def test_un_proxy_en_la_misma_maquina_entra_con_la_clave(monkeypatch, tmp_path):
+    _, client = _cliente(monkeypatch, tmp_path, api_key="clave-de-prueba")
+    h = {"host": "bi.empresa.com"}
+    assert client.get("/licencias/estado", headers=h).status_code == 401
+    assert client.get("/licencias/estado",
+                      headers={**h, "x-api-key": "clave-de-prueba"}).status_code == 200

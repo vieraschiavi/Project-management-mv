@@ -59,6 +59,27 @@ app.add_middleware(
 _LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 
+def _es_esta_maquina(request: Request) -> bool:
+    """¿El pedido sale de esta PC Y vino a nombre de esta PC?
+
+    La IP sola no alcanza contra DNS rebinding: una web abierta en el navegador
+    hace que SU dominio apunte a 127.0.0.1 y lee el portafolio como si fuera el
+    dashboard. Llega desde loopback, pero con el dominio de la web en `Host`.
+    Se aceptan loopback y los nombres sin punto (el de la propia máquina), que
+    un DNS público no puede hacer apuntar acá.
+    """
+    cliente = (request.client.host if request.client else "") or ""
+    if cliente not in _LOOPBACK:
+        return False
+    nombre = request.headers.get("host", "").strip().lower()
+    if nombre.startswith("["):                     # IPv6: [::1]:8600
+        nombre = nombre[1:].split("]", 1)[0]
+    elif nombre.count(":") == 1:
+        nombre = nombre.split(":", 1)[0]
+    nombre = nombre.rstrip(".")
+    return nombre in _LOOPBACK or "." not in nombre
+
+
 def requiere_acceso(request: Request) -> None:
     """Autorización de los endpoints que exponen datos del cliente.
 
@@ -109,8 +130,7 @@ def requiere_acceso(request: Request) -> None:
                 detail="Tu plan no incluye los conectores de BI (integraciones). "
                        "El plan Professional sí los incluye.")
 
-    host = (request.client.host if request.client else "") or ""
-    if host in _LOOPBACK:
+    if _es_esta_maquina(request):
         return
     if not API_KEY:
         raise HTTPException(
@@ -215,8 +235,7 @@ def solo_local(request: Request) -> None:
     tienen que funcionar CON la prueba vencida. Sigue exigiendo MVPM_API_KEY
     desde otra IP: que un endpoint no mire la licencia no lo vuelve público.
     """
-    host = (request.client.host if request.client else "") or ""
-    if host in _LOOPBACK:
+    if _es_esta_maquina(request):
         return
     if not API_KEY:
         raise HTTPException(

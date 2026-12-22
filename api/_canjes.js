@@ -25,12 +25,30 @@ function blob() {
   return require('@vercel/blob');
 }
 
+const crypto = require('crypto');
+
 const PREFIJO = 'licencias/canjeadas/';
 
-function rutaDe(paymentId) {
+/** Ruta de los canjes registrados antes de que el nombre fuera opaco. */
+function rutaVieja(paymentId) {
   // El id de MercadoPago es numérico; se sanea igual por las dudas, para que
   // nadie pueda armar rutas raras dentro del bucket.
   return `${PREFIJO}${String(paymentId).replace(/[^A-Za-z0-9_-]/g, '')}.json`;
+}
+
+/**
+ * El almacén es PÚBLICO: cualquiera que tenga la URL baja el archivo, y el
+ * dominio del almacén se ve en el enlace de descarga del instalador. Con el
+ * payment_id de nombre —un número que viaja en la URL de retorno— se leían
+ * uno por uno el email y el plan de los clientes. El nombre sale de un HMAC con
+ * la clave de licencias, que sólo tiene el servidor: sigue siendo estable, que
+ * es lo que hace falta para encontrarlo, y no se puede adivinar.
+ */
+function rutaDe(paymentId) {
+  const clave = process.env.MVPM_LICENSE_PRIVATE_KEY || '';
+  const nombre = crypto.createHmac('sha256', clave)
+    .update(`mvpm-canje:${paymentId}`).digest('hex');
+  return `${PREFIJO}${nombre}.json`;
 }
 
 function token() {
@@ -41,14 +59,14 @@ function token() {
  *  Devuelve null también si el almacén no está configurado. */
 async function canjePrevio(paymentId) {
   if (!token()) return null;
-  try {
-    const meta = await blob().head(rutaDe(paymentId), { token: token() });
-    const res = await fetch(meta.downloadUrl || meta.url);
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (e) {
-    return null; // no existe todavía (head tira si no lo encuentra)
+  for (const ruta of [rutaDe(paymentId), rutaVieja(paymentId)]) {
+    try {
+      const meta = await blob().head(ruta, { token: token() });
+      const res = await fetch(meta.downloadUrl || meta.url);
+      if (res.ok) return await res.json();
+    } catch (e) { /* no existe con ese nombre (head tira si no lo encuentra) */ }
   }
+  return null;
 }
 
 /** Deja registrado que este pago ya emitió una licencia. */
@@ -61,7 +79,9 @@ async function registrarCanje(paymentId, plan, email) {
       `pago ${paymentId}. Ese pago se puede volver a canjear para otro email.`);
     return;
   }
-  const registro = { plan, email, canjeado_en: new Date().toISOString() };
+  // El id va adentro: api/metricas.js cruza los canjes con los pagos y del
+  // nombre del archivo ya no se puede sacar.
+  const registro = { payment_id: String(paymentId), plan, email, canjeado_en: new Date().toISOString() };
   await blob().put(rutaDe(paymentId), JSON.stringify(registro), {
     access: 'public',
     contentType: 'application/json',

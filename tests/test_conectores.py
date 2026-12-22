@@ -359,3 +359,25 @@ def test_toda_advertencia_tiene_texto():
     for p in cx.perfiles():
         for a in p.advertencias:
             assert len(a) > 30, f"{p.clave}: advertencia demasiado escueta"
+
+
+# ------------------------------------------ el disco del servidor no es un ERP
+
+@pytest.mark.parametrize("cadena", [
+    "sqlite:////datos/datos.db", "sqlite+pysqlite:////datos/datos.db", "duckdb:////datos/x.duckdb"])
+def test_en_modo_servidor_no_se_lee_un_archivo_del_servidor(monkeypatch, cadena):
+    """El conector lo usa también un invitado, sin cuenta. Con la ruta de la
+    base del programa leía el portafolio del cliente y los hashes de las
+    contraseñas de todos."""
+    monkeypatch.setenv("MVPM_MODO_INSTALACION", "servidor")
+    for lang in ("es", "en", "pt"):
+        with pytest.raises(cx.ConsultaInsegura):
+            cx.crear_ejecutor(cadena, lang)
+
+
+def test_en_modo_local_un_archivo_propio_sigue_andando(monkeypatch):
+    """En la PC de la persona el archivo es suyo: no cambia nada."""
+    monkeypatch.delenv("MVPM_MODO_INSTALACION", raising=False)
+    cx._exigir_base_ajena("sqlite:///mi_erp.db")
+    monkeypatch.setenv("MVPM_MODO_INSTALACION", "servidor")
+    cx._exigir_base_ajena("mssql+pyodbc://u:c@erp/base")

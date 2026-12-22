@@ -40,6 +40,8 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from . import instalacion
+
 # --------------------------------------------------------------- conversiones
 
 
@@ -926,6 +928,8 @@ _TXT: dict[str, dict[str, str]] = {
         "sin_sqlalchemy": "Para conectarse a un ERP hace falta SQLAlchemy y "
             "el driver del motor. Instalalos con: pip install sqlalchemy "
             "pyodbc (o cx_Oracle / psycopg2 según el ERP).",
+        "motor_de_archivo_en_servidor": "En modo servidor no se abren archivos SQLite ni DuckDB del "
+            "disco del servidor. Traé ese archivo desde Importar.",
         "perfil_desconocido": "Perfil de ERP desconocido: {clave}",
         "sin_consulta_sql_de": "El perfil «{nombre}» no trae una consulta de "
             "{tipo}. Trae: {disponibles}.",
@@ -951,6 +955,8 @@ _TXT: dict[str, dict[str, str]] = {
         "sin_sqlalchemy": "Connecting to an ERP requires SQLAlchemy and the "
             "engine's driver. Install them with: pip install sqlalchemy "
             "pyodbc (or cx_Oracle / psycopg2 depending on the ERP).",
+        "motor_de_archivo_en_servidor": "In server mode, SQLite or DuckDB files on the server's disk "
+            "can't be opened. Bring that file in from Import.",
         "perfil_desconocido": "Unknown ERP profile: {clave}",
         "sin_consulta_sql_de": "Profile «{nombre}» doesn't have a {tipo} "
             "query. Available: {disponibles}.",
@@ -976,6 +982,8 @@ _TXT: dict[str, dict[str, str]] = {
         "sin_sqlalchemy": "Para conectar a um ERP é preciso SQLAlchemy e o "
             "driver do motor. Instale com: pip install sqlalchemy pyodbc "
             "(ou cx_Oracle / psycopg2 conforme o ERP).",
+        "motor_de_archivo_en_servidor": "No modo servidor não se abrem arquivos SQLite nem DuckDB do "
+            "disco do servidor. Traga esse arquivo por Importar.",
         "perfil_desconocido": "Perfil de ERP desconhecido: {clave}",
         "sin_consulta_sql_de": "O perfil «{nombre}» não tem consulta de "
             "{tipo}. Disponíveis: {disponibles}.",
@@ -1231,6 +1239,25 @@ def aviso_recorte(df: pd.DataFrame, lang: str = "es") -> str | None:
 # --------------------------------------------------------------- conexión
 
 
+#: Motores que son un ARCHIVO del disco donde corre el programa.
+_MOTORES_DE_ARCHIVO = ("sqlite", "duckdb")
+
+
+def _exigir_base_ajena(cadena_conexion: str, lang: str = "es") -> None:
+    """En modo servidor, un motor de archivo se rechaza.
+
+    El disco es el del servidor, no el de quien escribe la cadena: con
+    `sqlite:////datos/datos.db` cualquiera que llegara al puerto —el modo
+    invitado no pide cuenta— leía la base del propio programa, con el portafolio
+    del cliente y los hashes de las contraseñas. Un ERP nunca es un archivo ahí;
+    para uno propio está la importación.
+    """
+    motor = cadena_conexion.strip().split(":", 1)[0].split("+", 1)[0].lower()
+    if (motor in _MOTORES_DE_ARCHIVO
+            and instalacion.modo_actual() == instalacion.SERVIDOR):
+        raise ConsultaInsegura(_t("motor_de_archivo_en_servidor", lang))
+
+
 def crear_ejecutor(cadena_conexion: str, lang: str = "es"):
     """Devuelve una función `ejecutar(sql) -> DataFrame` sobre esa conexión.
 
@@ -1238,6 +1265,7 @@ def crear_ejecutor(cadena_conexion: str, lang: str = "es"):
     motor. Si no está instalado se avisa en el idioma pedido en vez de reventar
     con un ImportError que no le dice nada al usuario.
     """
+    _exigir_base_ajena(cadena_conexion, lang)
     try:
         from sqlalchemy import create_engine, text
     except ImportError as exc:                          # pragma: no cover

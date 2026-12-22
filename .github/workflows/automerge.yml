@@ -38,10 +38,15 @@ permissions:
 
 jobs:
   merge:
-    # Sólo si los tests terminaron en verde y no es un push a main.
+    # Sólo si los tests terminaron en verde, no es un push a main, y la rama es
+    # de ESTE repositorio. Lo último es lo que evita que un tercero publique: el
+    # repo es público y un PR desde un fork también dispara Tests —con SU versión
+    # de los tests—, así que alcanzaba con abrir uno en verde para que su código
+    # entrara a main y saliera en el instalador de los clientes.
     if: >
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch != 'main'
+      github.event.workflow_run.head_branch != 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
@@ -55,7 +60,9 @@ jobs:
             const {data: prs} = await github.rest.repos.listPullRequestsAssociatedWithCommit(
               {owner, repo, commit_sha: sha});
 
-            const abiertos = prs.filter(pr => pr.state === 'open' && !pr.draft);
+            // Los de un fork no: se mergean a mano, después de leerlos.
+            const abiertos = prs.filter(pr => pr.state === 'open' && !pr.draft &&
+              pr.head.repo && pr.head.repo.full_name === `${owner}/${repo}`);
             if (abiertos.length === 0) {
               core.info('Ningún PR abierto y listo para este commit — nada que hacer.');
               return;
@@ -92,6 +99,7 @@ jobs:
 
               await github.rest.pulls.merge({
                 owner, repo, pull_number: pr.number,
+                sha,   // exactamente lo que se testeó, ni un commit más
                 merge_method: 'squash',
                 commit_title: `${actual.title} (#${pr.number})`,
               });
